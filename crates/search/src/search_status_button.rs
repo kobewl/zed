@@ -2,7 +2,10 @@ use editor::EditorSettings;
 use gpui::{App, FocusHandle};
 use settings::Settings as _;
 use ui::{ButtonCommon, Clickable, Context, Render, Tooltip, Window, prelude::*};
-use workspace::{HideStatusItem, ItemHandle, StatusItemView};
+use workspace::{
+    HideStatusItem, ItemHandle, StatusItemView, activity_bar::activity_bar_hides_search_button,
+    status_bar::{configure_status_bar_icon_button, status_bar_icon_size},
+};
 
 pub const SEARCH_ICON: IconName = IconName::MagnifyingGlass;
 
@@ -22,16 +25,16 @@ impl Render for SearchButton {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl ui::IntoElement {
         let button = div();
 
-        if !EditorSettings::get_global(cx).search.button {
+        if !EditorSettings::get_global(cx).search.button || activity_bar_hides_search_button(cx) {
             return button.hidden();
         }
 
         let focus_handle = self.pane_item_focus_handle.clone();
         button.child(
-            IconButton::new("project-search-indicator", SEARCH_ICON)
-                .icon_size(IconSize::Small)
-                .tab_index(0isize)
-                .aria_label("Project Search")
+            configure_status_bar_icon_button(
+                IconButton::new("project-search-indicator", SEARCH_ICON),
+                status_bar_icon_size(cx),
+            )
                 .tooltip(move |_window, cx| {
                     if let Some(focus_handle) = &focus_handle {
                         Tooltip::for_action_in(

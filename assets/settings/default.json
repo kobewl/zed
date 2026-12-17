@@ -15,8 +15,8 @@
   // - "dark": Use the theme indicated by the "dark" field
   "theme": {
     "mode": "system",
-    "light": "One Light",
-    "dark": "One Dark",
+    "light": "IntelliJ New UI Light",
+    "dark": "IntelliJ New UI Dark",
   },
   "icon_theme": "Zed (Default)",
   // The name of a base set of key bindings to use.
@@ -556,7 +556,7 @@
   "allow_rewrap": "in_comments",
   // Controls whether edit predictions are shown immediately (true)
   // or manually by triggering `editor::ShowEditPrediction` (false).
-  "show_edit_predictions": true,
+  "show_edit_predictions": false,
   // Disable edit predictions in these language scopes, such as "comment" and
   // "string".
   //
@@ -636,13 +636,13 @@
     // Whether to show the project host and name in the titlebar.
     "show_project_items": true,
     // Whether to show onboarding banners in the titlebar.
-    "show_onboarding_banner": true,
+    "show_onboarding_banner": false,
     // Whether to show user picture in the titlebar.
-    "show_user_picture": true,
+    "show_user_picture": false,
     // Whether to show the user menu in the titlebar.
-    "show_user_menu": true,
+    "show_user_menu": false,
     // Whether to show the sign in button in the titlebar.
-    "show_sign_in": true,
+    "show_sign_in": false,
     // Whether to show the menus in the titlebar.
     "show_menus": false,
     // Whether to open the menus in the titlebar on hover.
@@ -1086,7 +1086,7 @@
   },
   "collaboration_panel": {
     // Whether to show the collaboration panel button in the status bar.
-    "button": true,
+    "button": false,
     // Where to dock the collaboration panel. Can be 'left' or 'right'.
     "dock": "right",
     // Default width of the collaboration panel.
@@ -1185,9 +1185,9 @@
     // in the prompt when generating git commit messages.
     "commit_message_include_project_rules": true,
     // Whether the agent is enabled.
-    "enabled": true,
+    "enabled": false,
     // Whether to show the agent panel button in the status bar.
-    "button": true,
+    "button": false,
     // Where to dock the agent panel. Can be 'left', 'right' or 'bottom'.
     "dock": "left",
     // Whether the agent panel should use flexible (proportional) sizing when docked
@@ -1207,7 +1207,7 @@
       // Default width of the Threads Sidebar.
       "default_width": 300,
       // Automatically open the Threads Sidebar when opening a folder in an existing window.
-      "auto_open": true,
+      "auto_open": false,
     },
     // Default fixed width when the agent panel is docked to the left or right and
     // `flexible` is false.
@@ -1755,8 +1755,8 @@
   },
   // Whether to disable all AI features in Zed.
   //
-  // Default: false
-  "disable_ai": false,
+  // Default: true (pure local IDEA-style build)
+  "disable_ai": true,
   // Automatically update Zed. This setting may be ignored on Linux if
   // installed through a package manager.
   "auto_update": true,
@@ -1982,7 +1982,7 @@
   "load_direnv": "direct",
   "edit_predictions": {
     // Whether to show the edit prediction button in the status bar.
-    "button": true,
+    "button": false,
     // Which edit prediction provider to use.
     "provider": "zed",
     // Disable edit predictions for files matching these glob patterns.
@@ -2078,6 +2078,17 @@
     // 2. hour24
     "hour_format": "hour12",
   },
+  // IDEA-style left vertical activity bar for panel buttons.
+  "activity_bar": {
+    // Whether to show the vertical activity bar on the left.
+    "enabled": true,
+    // Size of icons in the activity bar: "small", "medium", or "large".
+    "icon_size": "medium",
+    // Panel buttons to keep in the status bar instead of the activity bar.
+    // "status_bar_buttons": ["TerminalPanel"],
+    // Order of buttons in the activity bar.
+    // "button_order": ["ProjectPanel", "GitPanel", "OutlinePanel", "search", "TerminalPanel", "DebugPanel"],
+  },
   // Status bar-related settings.
   "status_bar": {
     // Whether to show the status bar.
@@ -2096,6 +2107,8 @@
     // If the input has a timeout, a countdown is shown and hovering pauses it.
     // Its binding preview popover is disabled when "which_key.enabled" is true.
     "pending_keystrokes_indicator": true,
+    // Size of panel button icons in the status bar: "small", "medium", or "large".
+    "panel_button_icon_size": "small",
   },
   // Settings specific to the terminal
   "terminal": {

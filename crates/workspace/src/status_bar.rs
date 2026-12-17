@@ -1,12 +1,13 @@
 use crate::{
     ItemHandle, MultiWorkspace, Pane, SidebarSide, ToggleWorkspaceSidebar,
     sidebar_side_context_menu,
+    workspace_settings::StatusBarSettings,
 };
 use gpui::{
     Anchor, AnyView, App, Context, Decorations, Entity, FocusHandle, Focusable, IntoElement,
     ParentElement, Render, Role, SharedString, Styled, Subscription, WeakEntity, Window,
 };
-use settings::{SettingsContent, update_settings_file};
+use settings::{ActivityBarIconSize, Settings, SettingsContent, update_settings_file};
 use std::sync::Arc;
 use theme::CLIENT_SIDE_DECORATION_ROUNDING;
 use ui::{ContextMenu, Divider, IconPosition, Indicator, Tooltip, prelude::*, right_click_menu};
@@ -93,6 +94,28 @@ impl SidebarStatus {
                 }
             })
             .unwrap_or_default()
+    }
+}
+
+
+pub fn icon_size_from_setting(icon_size: ActivityBarIconSize) -> IconSize {
+    match icon_size {
+        ActivityBarIconSize::Small => IconSize::Small,
+        ActivityBarIconSize::Medium => IconSize::Medium,
+        ActivityBarIconSize::Large => IconSize::Custom(rems_from_px(20.)),
+    }
+}
+
+pub fn status_bar_icon_size(cx: &App) -> IconSize {
+    icon_size_from_setting(StatusBarSettings::get_global(cx).panel_button_icon_size)
+}
+
+pub fn configure_status_bar_icon_button(button: IconButton, icon_size: IconSize) -> IconButton {
+    let button = button.icon_size(icon_size);
+    if matches!(icon_size, IconSize::Custom(_)) {
+        button.shape(ui::IconButtonShape::Square)
+    } else {
+        button
     }
 }
 

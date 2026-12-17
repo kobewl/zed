@@ -559,6 +559,51 @@ pub struct TabBarSettingsContent {
 
 #[with_fallible_options]
 #[derive(Clone, Default, Serialize, Deserialize, JsonSchema, MergeFrom, Debug, PartialEq, Eq)]
+pub struct ActivityBarSettingsContent {
+    /// Whether to show a vertical activity bar on the left for panel buttons (IDEA-style).
+    ///
+    /// Default: true
+    pub enabled: Option<bool>,
+    /// Size of icons in the activity bar.
+    ///
+    /// Default: medium
+    pub icon_size: Option<ActivityBarIconSize>,
+    /// Panel buttons to show in the status bar instead of the activity bar. Use panel keys
+    /// (e.g. "ProjectPanel", "GitPanel") and "search" for the project search button.
+    ///
+    /// Default: null (all buttons in the activity bar)
+    pub status_bar_buttons: Option<Vec<String>>,
+    /// Order of buttons in the activity bar. Use panel keys (e.g. "ProjectPanel", "GitPanel")
+    /// and "search" for the project search button.
+    ///
+    /// Default: null (Project, Git, Outline, search, Terminal, Debug)
+    pub button_order: Option<Vec<String>>,
+}
+
+#[derive(
+    Copy,
+    Clone,
+    Debug,
+    Eq,
+    PartialEq,
+    Default,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+    MergeFrom,
+    strum::VariantNames,
+    strum::VariantArray,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityBarIconSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+#[with_fallible_options]
+#[derive(Clone, Default, Serialize, Deserialize, JsonSchema, MergeFrom, Debug, PartialEq, Eq)]
 pub struct StatusBarSettingsContent {
     /// Whether to show the status bar.
     ///
@@ -591,6 +636,10 @@ pub struct StatusBarSettingsContent {
     ///
     /// Default: true
     pub pending_keystrokes_indicator: Option<bool>,
+    /// Size of panel button icons in the status bar.
+    ///
+    /// Default: small
+    pub panel_button_icon_size: Option<ActivityBarIconSize>,
 }
 
 #[derive(

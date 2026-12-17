@@ -2,23 +2,26 @@ use crate::focus_follows_mouse::FocusFollowsMouse as _;
 use crate::persistence::model::DockData;
 use crate::status_bar::HideStatusItem;
 use crate::{DraggedDock, Event, ModalLayer, Pane, WorkspaceSettings};
-use crate::{Workspace, status_bar::StatusItemView};
+use crate::activity_bar::{is_excluded_panel_key, status_bar_only_panel_keys};
+use crate::status_bar::{configure_status_bar_icon_button, StatusItemView};
+use crate::workspace_settings::ActivityBarSettings;
+use crate::{Workspace};
 use anyhow::Context as _;
 use client::proto;
 use db::kvp::KeyValueStore;
 
 use gpui::{
-    Action, Anchor, AnyView, App, Axis, Context, Entity, EntityId, EventEmitter, FocusHandle,
-    Focusable, IntoElement, KeyContext, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement,
-    Render, SharedString, StyleRefinement, Styled, Subscription, WeakEntity, Window, deferred, div,
-    px,
+    Action, Anchor, AnyElement, AnyView, App, Axis, Context, Entity, EntityId, EventEmitter,
+    FocusHandle, Focusable, Hsla, IntoElement, KeyContext, MouseButton, MouseDownEvent, MouseUpEvent,
+    ParentElement, Render, SharedString, StyleRefinement, Styled, Subscription, WeakEntity, Window,
+    deferred, div, px,
 };
 use serde::{Deserialize, Serialize};
 use settings::{Settings, SettingsStore, TerminalDockPosition};
 use std::sync::Arc;
 use ui::{
-    ContextMenu, CountBadge, Divider, DividerColor, IconButton, Tooltip, prelude::*,
-    right_click_menu,
+    ButtonStyle, ContextMenu, CountBadge, Divider, DividerColor, IconButton, IconButtonShape,
+    IconPosition, TintColor, Tooltip, prelude::*, right_click_menu,
 };
 use util::ResultExt as _;
 
@@ -1368,6 +1371,296 @@ impl Render for Dock {
     }
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum PanelButtonLayout {
+    Horizontal,
+    Vertical,
+}
+
+pub(crate) fn panel_button_icon_size(
+    icon_size: settings::ActivityBarIconSize,
+) -> IconSize {
+    crate::status_bar::icon_size_from_setting(icon_size)
+}
+
+pub(crate) fn vertical_panel_button_container(
+    is_active: bool,
+    active_border_color: Hsla,
+    button: impl IntoElement,
+    vertical_padding: Pixels,
+) -> Div {
+    // IntelliJ New UI: rounded-square (squircle) active chip instead of a left stripe.
+    div()
+        .relative()
+        .w_full()
+        .flex()
+        .justify_center()
+        .items_center()
+        .py(vertical_padding)
+        .child(
+            div()
+                .flex()
+                .justify_center()
+                .items_center()
+                .rounded_md()
+                .when(is_active, |this| this.bg(active_border_color))
+                .child(button),
+        )
+}
+
+pub(crate) struct PanelButtonEntry {
+    pub panel_index: usize,
+    pub panel: Arc<dyn PanelHandle>,
+}
+
+impl Dock {
+    pub(crate) fn panel_button_entries(&self) -> Vec<PanelButtonEntry> {
+        self.panel_entries
+            .iter()
+            .enumerate()
+            .map(|(panel_index, entry)| PanelButtonEntry {
+                panel_index,
+                panel: entry.panel.clone(),
+            })
+            .collect()
+    }
+}
+
+pub(crate) fn render_panel_button(
+    dock: Entity<Dock>,
+    panel_index: usize,
+    panel: Arc<dyn PanelHandle>,
+    layout: PanelButtonLayout,
+    icon_size: IconSize,
+    vertical_button_padding: Pixels,
+    window: &mut Window,
+    cx: &App,
+) -> Option<impl IntoElement> {
+    let dock_state = dock.read(cx);
+    let active_index = dock_state.active_panel_index;
+    let is_open = dock_state.is_open;
+    let dock_position = dock_state.position;
+
+    let (menu_anchor, menu_attach) = match layout {
+        PanelButtonLayout::Horizontal => match dock_position {
+            DockPosition::Left => (Anchor::BottomLeft, Anchor::TopLeft),
+            DockPosition::Bottom | DockPosition::Right => (Anchor::BottomRight, Anchor::TopRight),
+        },
+        PanelButtonLayout::Vertical => (Anchor::RightCenter, Anchor::LeftCenter),
+    };
+
+    let icon = panel.icon(window, cx)?;
+    let icon_tooltip = panel
+        .icon_tooltip(window, cx)
+        .ok_or_else(|| anyhow::anyhow!("can't render a panel button without an icon tooltip"))
+        .log_err()?;
+    let name = panel.persistent_name();
+    let supports_flexible = panel.supports_flexible_size(cx);
+    let currently_flexible = panel.has_flexible_size(window, cx);
+    let dock_for_menu = dock.clone();
+    let workspace = dock_state.workspace.clone();
+
+    let is_active_button = Some(panel_index) == active_index && is_open;
+    let (action, tooltip) = if is_active_button {
+        let action = dock_state.toggle_action();
+        let tooltip: SharedString = format!("Close {} Dock", dock_position.label()).into();
+        (action, tooltip)
+    } else {
+        let action = panel.toggle_action(window, cx);
+        (action, icon_tooltip.into())
+    };
+
+    let focus_handle = dock_state.panel_button_focus_handle(window, cx);
+    let icon_label = panel.icon_label(window, cx);
+
+    Some(
+        right_click_menu(name)
+            .menu({
+                let panel = panel.clone();
+                move |window, cx| {
+                    const POSITIONS: [DockPosition; 3] = [
+                        DockPosition::Left,
+                        DockPosition::Right,
+                        DockPosition::Bottom,
+                    ];
+
+                    let panel_hide = panel.hide_button_setting(cx);
+                    ContextMenu::build(window, cx, |mut menu, _, cx| {
+                        let mut has_position_entries = false;
+                        for position in POSITIONS {
+                            if panel.position_is_valid(position, cx) {
+                                let is_current = position == dock_position;
+                                let panel = panel.clone();
+                                menu = menu.toggleable_entry(
+                                    format!("Dock {}", position.label()),
+                                    is_current,
+                                    IconPosition::Start,
+                                    None,
+                                    move |window, cx| {
+                                        if !is_current {
+                                            panel.set_position(position, window, cx);
+                                        }
+                                    },
+                                );
+                                has_position_entries = true;
+                            }
+                        }
+                        if supports_flexible {
+                            if has_position_entries {
+                                menu = menu.separator();
+                            }
+                            let panel_for_flex = panel.clone();
+                            let dock_for_flex = dock_for_menu.clone();
+                            let workspace_for_flex = workspace.clone();
+                            menu = menu.toggleable_entry(
+                                "Flex Width",
+                                currently_flexible,
+                                IconPosition::Start,
+                                None,
+                                move |window, cx| {
+                                    if !currently_flexible {
+                                        if let Some(ws) = workspace_for_flex.upgrade() {
+                                            ws.update(cx, |workspace, cx| {
+                                                workspace.toggle_dock_panel_flexible_size(
+                                                    &dock_for_flex,
+                                                    panel_for_flex.as_ref(),
+                                                    window,
+                                                    cx,
+                                                );
+                                            });
+                                        }
+                                    }
+                                },
+                            );
+                            let panel_for_fixed = panel.clone();
+                            let dock_for_fixed = dock_for_menu.clone();
+                            let workspace_for_fixed = workspace.clone();
+                            menu = menu.toggleable_entry(
+                                "Fixed Width",
+                                !currently_flexible,
+                                IconPosition::Start,
+                                None,
+                                move |window, cx| {
+                                    if currently_flexible {
+                                        if let Some(ws) = workspace_for_fixed.upgrade() {
+                                            ws.update(cx, |workspace, cx| {
+                                                workspace.toggle_dock_panel_flexible_size(
+                                                    &dock_for_fixed,
+                                                    panel_for_fixed.as_ref(),
+                                                    window,
+                                                    cx,
+                                                );
+                                            });
+                                        }
+                                    }
+                                },
+                            );
+                        }
+                        if let Some(hide) = panel_hide {
+                            menu = crate::status_bar::add_hide_button_entry(menu.separator(), hide);
+                        }
+                        menu
+                    })
+                }
+            })
+            .anchor(menu_anchor)
+            .attach(menu_attach)
+            .trigger(move |is_active, _window, _cx| {
+                let mut button = configure_status_bar_icon_button(
+                    IconButton::new((name, is_active_button as u64), icon),
+                    icon_size,
+                )
+                    .toggle_state(is_active_button)
+                    .on_click({
+                        let action = action.boxed_clone();
+                        move |_, window, cx| {
+                            window.focus(&focus_handle, cx);
+                            window.dispatch_action(action.boxed_clone(), cx)
+                        }
+                    })
+                    .when(!is_active, |this| {
+                        this.tooltip(move |_window, cx| {
+                            Tooltip::for_action(tooltip.clone(), &*action, cx)
+                        })
+                    });
+
+                if layout == PanelButtonLayout::Vertical {
+                    // Squircle icon chip with JetBrains-blue accent when selected.
+                    button = button
+                        .shape(IconButtonShape::Square)
+                        .style(ButtonStyle::Subtle)
+                        .selected_style(ButtonStyle::Tinted(TintColor::Accent));
+                }
+
+                // Prefer accent tint for the active chip background (IDEA New UI).
+                let active_chip_color = cx.theme().colors().text_accent.alpha(0.18);
+
+                let button_container = match layout {
+                    PanelButtonLayout::Horizontal => div().relative().child(button),
+                    PanelButtonLayout::Vertical => vertical_panel_button_container(
+                        is_active_button,
+                        active_chip_color,
+                        button,
+                        vertical_button_padding,
+                    ),
+                };
+
+                button_container.when_some(
+                    icon_label
+                        .clone()
+                        .filter(|_| !is_active_button)
+                        .and_then(|label| label.parse::<usize>().ok()),
+                    |this, count| this.child(CountBadge::new(count)),
+                )
+            }),
+    )
+}
+
+pub(crate) fn render_panel_buttons(
+    dock: Entity<Dock>,
+    layout: PanelButtonLayout,
+    icon_size: IconSize,
+    window: &mut Window,
+    cx: &App,
+    only_panel_keys: Option<&[String]>,
+) -> Vec<AnyElement> {
+    let dock_position = dock.read(cx).position;
+    let mut buttons: Vec<AnyElement> = dock
+        .read(cx)
+        .panel_button_entries()
+        .into_iter()
+        .filter_map(|entry| {
+            let panel_key = entry.panel.panel_key();
+            if is_excluded_panel_key(panel_key) {
+                return None;
+            }
+            if let Some(keys) = only_panel_keys {
+                if !keys.iter().any(|key| key == panel_key) {
+                    return None;
+                }
+            }
+            render_panel_button(
+                dock.clone(),
+                entry.panel_index,
+                entry.panel,
+                layout,
+                icon_size,
+                px(0.),
+                window,
+                cx,
+            )
+            .map(|element| element.into_any_element())
+        })
+        .collect();
+
+    if layout == PanelButtonLayout::Horizontal && dock_position == DockPosition::Right {
+        buttons.reverse();
+    }
+
+    buttons
+}
+
+
 impl PanelButtons {
     pub fn new(dock: Entity<Dock>, cx: &mut Context<Self>) -> Self {
         cx.observe(&dock, |_, _, cx| cx.notify()).detach();
@@ -1381,196 +1674,30 @@ impl PanelButtons {
 
 impl Render for PanelButtons {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let dock = self.dock.read(cx);
-        let active_index = dock.active_panel_index;
-        let is_open = dock.is_open;
-        let dock_position = dock.position;
+        let only_panel_keys = status_bar_only_panel_keys(&ActivityBarSettings::get_global(cx));
 
-        let (menu_anchor, menu_attach) = match dock.position {
-            DockPosition::Left => (Anchor::BottomLeft, Anchor::TopLeft),
-            DockPosition::Bottom | DockPosition::Right => (Anchor::BottomRight, Anchor::TopRight),
-        };
-
-        let dock_entity = self.dock.clone();
-        let workspace = dock.workspace.clone();
-        let mut buttons: Vec<_> = dock
-            .panel_entries
-            .iter()
-            .enumerate()
-            .filter_map(|(i, entry)| {
-                let icon = entry.panel.icon(window, cx)?;
-                let icon_tooltip = entry
-                    .panel
-                    .icon_tooltip(window, cx)
-                    .ok_or_else(|| {
-                        anyhow::anyhow!("can't render a panel button without an icon tooltip")
-                    })
-                    .log_err()?;
-                let name = entry.panel.persistent_name();
-                let panel = entry.panel.clone();
-                let supports_flexible = panel.supports_flexible_size(cx);
-                let currently_flexible = panel.has_flexible_size(window, cx);
-                let dock_for_menu = dock_entity.clone();
-                let workspace_for_menu = workspace.clone();
-
-                let is_active_button = Some(i) == active_index && is_open;
-                let (action, tooltip) = if is_active_button {
-                    let action = dock.toggle_action();
-
-                    let tooltip: SharedString =
-                        format!("Close {} Dock", dock.position.label()).into();
-
-                    (action, tooltip)
-                } else {
-                    let action = entry.panel.toggle_action(window, cx);
-
-                    (action, icon_tooltip.into())
-                };
-
-                let focus_handle = dock.panel_button_focus_handle(window, cx);
-                let icon_label = entry.panel.icon_label(window, cx);
-
-                Some(
-                    right_click_menu(name)
-                        .menu(move |window, cx| {
-                            const POSITIONS: [DockPosition; 3] = [
-                                DockPosition::Left,
-                                DockPosition::Right,
-                                DockPosition::Bottom,
-                            ];
-
-                            let panel_hide = panel.hide_button_setting(cx);
-                            ContextMenu::build(window, cx, |mut menu, _, cx| {
-                                let mut has_position_entries = false;
-                                for position in POSITIONS {
-                                    if panel.position_is_valid(position, cx) {
-                                        let is_current = position == dock_position;
-                                        let panel = panel.clone();
-                                        menu = menu.toggleable_entry(
-                                            format!("Dock {}", position.label()),
-                                            is_current,
-                                            IconPosition::Start,
-                                            None,
-                                            move |window, cx| {
-                                                if !is_current {
-                                                    panel.set_position(position, window, cx);
-                                                }
-                                            },
-                                        );
-                                        has_position_entries = true;
-                                    }
-                                }
-                                if supports_flexible {
-                                    if has_position_entries {
-                                        menu = menu.separator();
-                                    }
-                                    let panel_for_flex = panel.clone();
-                                    let dock_for_flex = dock_for_menu.clone();
-                                    let workspace_for_flex = workspace_for_menu.clone();
-                                    menu = menu.toggleable_entry(
-                                        "Flex Width",
-                                        currently_flexible,
-                                        IconPosition::Start,
-                                        None,
-                                        move |window, cx| {
-                                            if !currently_flexible {
-                                                if let Some(ws) = workspace_for_flex.upgrade() {
-                                                    ws.update(cx, |workspace, cx| {
-                                                        workspace.toggle_dock_panel_flexible_size(
-                                                            &dock_for_flex,
-                                                            panel_for_flex.as_ref(),
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    });
-                                                }
-                                            }
-                                        },
-                                    );
-                                    let panel_for_fixed = panel.clone();
-                                    let dock_for_fixed = dock_for_menu.clone();
-                                    let workspace_for_fixed = workspace_for_menu.clone();
-                                    menu = menu.toggleable_entry(
-                                        "Fixed Width",
-                                        !currently_flexible,
-                                        IconPosition::Start,
-                                        None,
-                                        move |window, cx| {
-                                            if currently_flexible {
-                                                if let Some(ws) = workspace_for_fixed.upgrade() {
-                                                    ws.update(cx, |workspace, cx| {
-                                                        workspace.toggle_dock_panel_flexible_size(
-                                                            &dock_for_fixed,
-                                                            panel_for_fixed.as_ref(),
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    });
-                                                }
-                                            }
-                                        },
-                                    );
-                                }
-                                if let Some(hide) = panel_hide {
-                                    menu = crate::status_bar::add_hide_button_entry(
-                                        menu.separator(),
-                                        hide,
-                                    );
-                                }
-                                menu
-                            })
-                        })
-                        .anchor(menu_anchor)
-                        .attach(menu_attach)
-                        .trigger(move |is_active, _window, _cx| {
-                            // Include active state in element ID to invalidate the cached
-                            // tooltip when panel state changes (e.g., via keyboard shortcut)
-                            let button = IconButton::new((name, is_active_button as u64), icon)
-                                .icon_size(IconSize::Small)
-                                .toggle_state(is_active_button)
-                                .tab_index(0isize)
-                                .aria_label(icon_tooltip)
-                                .on_click({
-                                    let action = action.boxed_clone();
-                                    move |_, window, cx| {
-                                        window.focus(&focus_handle, cx);
-                                        window.dispatch_action(action.boxed_clone(), cx)
-                                    }
-                                })
-                                .when(!is_active, |this| {
-                                    this.tooltip(move |_window, cx| {
-                                        Tooltip::for_action(tooltip.clone(), &*action, cx)
-                                    })
-                                });
-
-                            div().relative().child(button).when_some(
-                                icon_label
-                                    .clone()
-                                    .filter(|_| !is_active_button)
-                                    .and_then(|label| label.parse::<usize>().ok()),
-                                |this, count| this.child(CountBadge::new(count)),
-                            )
-                        }),
-                )
-            })
-            .collect();
-
-        if dock_position == DockPosition::Right {
-            buttons.reverse();
-        }
-
+        let dock_position = self.dock.read(cx).position;
+        let icon_size = crate::status_bar::status_bar_icon_size(cx);
+        let buttons = render_panel_buttons(
+            self.dock.clone(),
+            PanelButtonLayout::Horizontal,
+            icon_size,
+            window,
+            cx,
+            only_panel_keys,
+        );
         let has_buttons = !buttons.is_empty();
 
         h_flex()
             .gap_1()
             .when(
                 has_buttons
-                    && (dock.position == DockPosition::Bottom
-                        || dock.position == DockPosition::Right),
+                    && (dock_position == DockPosition::Bottom
+                        || dock_position == DockPosition::Right),
                 |this| this.child(Divider::vertical().color(DividerColor::Border)),
             )
             .children(buttons)
-            .when(has_buttons && dock.position == DockPosition::Left, |this| {
+            .when(has_buttons && dock_position == DockPosition::Left, |this| {
                 this.child(Divider::vertical().color(DividerColor::Border))
             })
     }

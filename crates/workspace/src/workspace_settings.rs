@@ -215,6 +215,26 @@ impl Settings for TabBarSettings {
     }
 }
 
+#[derive(Clone, Deserialize, RegisterSetting)]
+pub struct ActivityBarSettings {
+    pub enabled: bool,
+    pub icon_size: settings::ActivityBarIconSize,
+    pub status_bar_buttons: Option<Vec<String>>,
+    pub button_order: Option<Vec<String>>,
+}
+
+impl Settings for ActivityBarSettings {
+    fn from_settings(content: &settings::SettingsContent) -> Self {
+        let activity_bar = content.activity_bar.clone().unwrap();
+        Self {
+            enabled: activity_bar.enabled.unwrap(),
+            icon_size: activity_bar.icon_size.unwrap(),
+            status_bar_buttons: activity_bar.status_bar_buttons,
+            button_order: activity_bar.button_order,
+        }
+    }
+}
+
 #[derive(Deserialize, RegisterSetting)]
 pub struct StatusBarSettings {
     pub show: bool,
@@ -224,6 +244,7 @@ pub struct StatusBarSettings {
     pub line_endings_button: bool,
     pub active_encoding_button: EncodingDisplayOptions,
     pub pending_keystrokes_indicator: bool,
+    pub panel_button_icon_size: settings::ActivityBarIconSize,
 }
 
 impl Settings for StatusBarSettings {
@@ -237,6 +258,7 @@ impl Settings for StatusBarSettings {
             line_endings_button: status_bar.line_endings_button.unwrap(),
             active_encoding_button: status_bar.active_encoding_button.unwrap(),
             pending_keystrokes_indicator: status_bar.pending_keystrokes_indicator.unwrap(),
+            panel_button_icon_size: status_bar.panel_button_icon_size.unwrap(),
         }
     }
 }
