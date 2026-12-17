@@ -1565,7 +1565,7 @@ pub(crate) fn render_panel_button(
             })
             .anchor(menu_anchor)
             .attach(menu_attach)
-            .trigger(move |is_active, _window, _cx| {
+            .trigger(move |is_active, _window, cx| {
                 let mut button = configure_status_bar_icon_button(
                     IconButton::new((name, is_active_button as u64), icon),
                     icon_size,

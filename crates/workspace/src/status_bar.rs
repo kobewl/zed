@@ -102,7 +102,7 @@ pub fn icon_size_from_setting(icon_size: ActivityBarIconSize) -> IconSize {
     match icon_size {
         ActivityBarIconSize::Small => IconSize::Small,
         ActivityBarIconSize::Medium => IconSize::Medium,
-        ActivityBarIconSize::Large => IconSize::Custom(rems_from_px(20.)),
+        ActivityBarIconSize::Large => IconSize::Custom(rems_from_px(20_f32)),
     }
 }
 
